@@ -1,0 +1,30 @@
+[workspace]
+name = "fhe-tiny-lm"
+description = "A tiny language model that autocompletes names it never sees (CKKS via Pyfhel)"
+channels = ["conda-forge"]
+platforms = ["linux-64", "osx-arm64"]
+
+[dependencies]
+python = "3.12.*"
+numpy = ">=1.26,<3"
+fastapi = "*"
+uvicorn = "*"
+httpx = "*"
+# Pyfhel has no wheels for 3.5.0: it compiles itself and its bundled SEAL.
+cmake = ">=3.20"
+cxx-compiler = "*"
+make = "*"
+
+[pypi-dependencies]
+Pyfhel = "==3.5.0"
+
+[tasks]
+train          = "python -m fhe_lm.model train"
+selftest       = "python -m fhe_lm.selftest"
+selftest-plain = { cmd = "python -m fhe_lm.selftest", env = { FHE_BACKEND = "plain" } }
+server         = "uvicorn fhe_lm.server:app --host 127.0.0.1 --port 8765"
+client         = "python -m fhe_lm.client"
+client-plain   = { cmd = "python -m fhe_lm.client", env = { FHE_BACKEND = "plain" } }
+seen           = "python -c \"import httpx,json; [print(json.dumps(e)) for e in httpx.get('http://127.0.0.1:8765/seen').json()]\""
+# Optional: ~32k names instead of the built-in ~200 (better model, same demo).
+fetch-names    = "curl -fsSL https://raw.githubusercontent.com/karpathy/makemore/master/names.txt -o data/names.txt"
