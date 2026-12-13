@@ -54,6 +54,7 @@ The model is deliberately small and FHE-friendly:
 | Depth | 2 layers + 1 square = 3 multiplications | Pyfhel/SEAL cannot bootstrap (refresh the noise budget), so the whole circuit must fit the modulus chain |
 | Matrix × vector | diagonal method: up to 64 rotations and 64 plaintext multiplications per layer | the standard way to multiply a plaintext matrix by a packed ciphertext |
 | Next letter | chosen on the client | picking the highest score is a comparison, which CKKS handles badly |
+| Scales | tracked exactly, never rounded | each plaintext is encoded at the scale that makes the rescaled result land exactly on 2^40; rounding instead would add about 10⁻⁶ relative error per layer |
 
 The server's weights are plaintext. The server knows the model, just not your data.
 
@@ -91,7 +92,7 @@ Apple M4, macOS, CKKS with n = 16384 (8192 slots), scale 2^40, three 40-bit leve
 | Public key | 1.1 MB |
 | Relinearisation key | 4.5 MB |
 | Rotation keys (sent once per session) | 117 MB |
-| Largest difference, encrypted vs plaintext scores | 4.5 × 10⁻⁴ (top letter identical on every step) |
+| Largest difference, encrypted vs plaintext scores | 3 × 10⁻⁵ (top letter identical on every step) |
 
 Most of the session setup is rotation keys: they are generated for every power-of-two step, and the server composes the other steps from them. Generating keys only for the steps the circuit uses would shrink the setup considerably.
 
@@ -102,7 +103,7 @@ This is a teaching demo, not a security product.
 - **Scale:** a 3-letter context and about 3,600 weights, not a model with billions of parameters. There is no attention layer.
 - **Correctness:** a dishonest server can return a wrong ciphertext, and the client cannot tell.
 - **Metadata:** the server sees request sizes, timing and how many letters you generate.
-- **Precision:** CKKS is approximate. Scores differ from the plaintext computation around the fourth decimal place.
+- **Precision:** CKKS is approximate by design. With exact scale management the scores differ from the plaintext computation by about 10⁻⁵, far below the gaps between letters. For results that must be exact, such as money, use BFV (see fhe-blind-agent).
 - **No review:** the parameters (n = 16384, 3 × 40-bit levels, SEAL's 128-bit security defaults) have not been reviewed by a cryptographer.
 
 ## Layout

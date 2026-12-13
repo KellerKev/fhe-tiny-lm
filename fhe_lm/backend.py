@@ -61,12 +61,20 @@ def from_public(bundle: dict[str, bytes]):
 #  Real encryption: Pyfhel / SEAL CKKS
 # --------------------------------------------------------------------------- #
 class PyfhelBackend:
-    """CKKS through Pyfhel, with explicit level and scale management.
+    """CKKS through Pyfhel, with explicit level and exact scale management.
 
     Pyfhel's operator overloads (``ct * arr``) align scales lazily and track
     levels only in Python. To keep behaviour predictable across processes,
-    every operation here rescales immediately after a multiplication and
-    keeps all ciphertexts at scale 2^scale_bits.
+    every operation here rescales immediately after a multiplication.
+
+    Scales are kept exact, never rounded. A rescale divides the scale by the
+    prime it drops, which is close to 2^40 but not equal to it. Pretending the
+    result is exactly 2^40 (Pyfhel's round_scale) would multiply every value
+    by about 1 + 1e-6 per level. Instead, a plaintext multiplier is encoded at
+    scale ``prime * 2^40 / ct.scale``, so the rescaled product lands exactly
+    on 2^40. Ciphertext x ciphertext products leave a slightly different (but
+    exactly tracked) scale, which the next plaintext multiplication brings
+    back to 2^40.
     """
 
     name = "pyfhel-ckks"
@@ -90,8 +98,11 @@ class PyfhelBackend:
         he.keyGen()
         he.relinKeyGen()
         he.rotateKeyGen()  # power-of-two steps; other steps are composed
+        # The primes of the modulus chain are public; a context loaded from
+        # bytes does not expose them, so they travel in the metadata.
         meta = {"backend": "pyfhel", "n": n, "slots": n // 2,
-                "scale_bits": scale_bits, "depth": depth}
+                "scale_bits": scale_bits, "depth": depth,
+                "primes": [int(q) for q in he.qi]}
         return cls(he, meta, has_secret=True)
 
     def export_public(self) -> dict[str, bytes]:
@@ -137,40 +148,60 @@ class PyfhelBackend:
         out[: vec.size] = vec
         return np.ascontiguousarray(out)
 
-    def _plain_at(self, ct, vec):
-        """Encode ``vec`` at the ciphertext's scale and level."""
-        pt = self.he.encodeFrac(self._pad(vec), scale=float(ct.scale))
-        for _ in range(ct.mod_level):
+    def _prime_dropped_at(self, level: int) -> int:
+        """The prime the next rescale removes from a ciphertext at ``level``.
+
+        Chain: [q0, q1, ..., q_depth, special]. Rescaling drops the last data prime.
+        """
+        return self.meta["primes"][self.depth - level]
+
+    def _encode_at(self, vec, scale: float, level: int):
+        pt = self.he.encodeFrac(self._pad(vec), scale=float(scale))
+        for _ in range(level):
             self.he.mod_switch_to_next_ptxt(pt, in_new_ptxt=False)
         return pt
+
+    def _snap(self, ct):
+        """Remove floating-point dust (~1e-16) so equal scales compare equal."""
+        if abs(ct.scale / self.scale - 1.0) < 1e-12:
+            ct.set_scale(self.scale)
+        return ct
 
     def _after_mult(self, ct, relin: bool):
         if relin:
             self.he.relinearize(ct)
         # Pyfhel already bumped ct.mod_level inside multiply*/square; the
-        # rescale moves SEAL to the same level.
+        # rescale moves SEAL to the same level and divides the scale exactly.
         self.he.rescale_to_next(ct)
-        ct.round_scale()
         if ct.mod_level > self.depth:
             raise DepthExceeded(f"circuit deeper than {self.depth} multiplications")
-        return ct
+        return self._snap(ct)
 
     def _check_budget(self, ct):
         if ct.mod_level >= self.depth:
             raise DepthExceeded(
                 f"no multiplications left (used {ct.mod_level} of {self.depth})")
 
+    def _canonical(self, ct):
+        """Bring a ciphertext whose scale drifted back to exactly 2^40 (costs a level)."""
+        return self.mul_plain(ct, np.ones(self.slots))
+
     def _align(self, a, b):
-        """Bring two ciphertexts to the same level by mod switching."""
+        """Bring two ciphertexts to the same level and the same exact scale."""
         from Pyfhel import PyCtxt
 
+        if a.mod_level == b.mod_level and a.scale == b.scale:
+            return a, b
+        if a.scale != self.scale:
+            a = self._canonical(a)
+        if b.scale != self.scale:
+            b = self._canonical(b)
         if a.mod_level == b.mod_level:
             return a, b
         lo, hi = (a, b) if a.mod_level < b.mod_level else (b, a)
         lo = PyCtxt(copy_ctxt=lo)
         while lo.mod_level < hi.mod_level:
-            self.he.mod_switch_to_next_ctxt(lo, in_new_ctxt=False)
-        lo.round_scale()
+            self.he.mod_switch_to_next_ctxt(lo, in_new_ctxt=False)  # keeps the scale
         return (lo, hi) if a.mod_level < b.mod_level else (hi, lo)
 
     # -- client-side operations ---------------------------------------------
@@ -192,18 +223,20 @@ class PyfhelBackend:
         return self.he.sub(a, b, in_new_ctxt=True)
 
     def add_plain(self, ct, vec):
-        return self.he.add_plain(ct, self._plain_at(ct, vec), in_new_ctxt=True)
+        pt = self._encode_at(vec, ct.scale, ct.mod_level)  # exactly the ciphertext's scale
+        return self.he.add_plain(ct, pt, in_new_ctxt=True)
 
     def mul_plain(self, ct, vec):
         self._check_budget(ct)
-        pt = self.he.encodeFrac(self._pad(vec), scale=self.scale)
-        for _ in range(ct.mod_level):
-            self.he.mod_switch_to_next_ptxt(pt, in_new_ptxt=False)
+        # Chosen so that (ct.scale * pt_scale) / prime == 2^40 exactly.
+        pt_scale = self._prime_dropped_at(ct.mod_level) * self.scale / ct.scale
+        pt = self._encode_at(vec, pt_scale, ct.mod_level)
         out = self.he.multiply_plain(ct, pt, in_new_ctxt=True)
         return self._after_mult(out, relin=False)
 
     def mul(self, a, b):
-        a, b = self._align(a, b)
+        if a.mod_level != b.mod_level:
+            a, b = self._align(a, b)  # ct x ct needs equal levels, not equal scales
         self._check_budget(a)
         out = self.he.multiply(a, b, in_new_ctxt=True)
         return self._after_mult(out, relin=True)

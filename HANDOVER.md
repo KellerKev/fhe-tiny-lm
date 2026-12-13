@@ -9,7 +9,8 @@ Status on 2026-12-13: **runs end to end** on macOS (Apple M4, osx-arm64) with Py
 | `pixi install` (Pyfhel 3.5.0 compiled from source with bundled SEAL) | works; on macOS needs `MACOSX_DEPLOYMENT_TARGET=13.0` (see below) |
 | `selftest-plain` | all checks pass |
 | `selftest` (real CKKS) | all checks pass; forward pass 0.81 s, ciphertext 0.86 MB |
-| `train`, `server`, `client --verify`, `seen` | work; largest encrypted-vs-plain score difference 4.5e-4, top letter identical on every step |
+| `train`, `server`, `client --verify`, `seen` | work; largest encrypted-vs-plain score difference 3.1e-5 (was 4.5e-4 with rounded scales), top letter identical on every step |
+| Exact scale management (no `round_scale`) | done; per-multiplication error 1.2e-6 → 1.2e-8, forward pass 2.1e-5 → 1.4e-6; selftest tolerances tightened to 1e-5 / 1e-4 |
 | Pyfhel level/scale assumptions below | confirmed against the installed 3.5.0 |
 | Sizes and timings in the README | measured on the M4 |
 | Linux build | not tried yet |
@@ -26,7 +27,6 @@ On Linux the HANDOVER fallbacks still apply if the build fails: the system compi
 
 1. `pixi run fetch-names` and retrain: the 195 built-in names make the model repeat itself.
 2. Pass the exact rotation steps to `rotateKeyGen` (1…63 and −64). Rotation keys are 117 MB of the session setup.
-3. Optional: drop `round_scale` and encode plaintexts at the level's prime instead; it removes the ~1e-6 relative error per rescale.
 
 ## Pyfhel details that the code depends on
 
@@ -35,7 +35,7 @@ These were read from the 3.5.0 source and are the most likely places for surpris
 - **The level counter lives only in Python.** `multiply`, `multiply_plain` and `square` increment `ctxt.mod_level`. `rescale_to_next` does *not*. A ciphertext loaded from bytes starts at level 0. `backend.py` therefore stores the level as the first byte of every serialised ciphertext and restores it.
 - **A context loaded from bytes has default scale 1.** The server side never relies on the default: every `encodeFrac` passes `scale=` explicitly.
 - **Rotation keys** are generated for power-of-two steps (`rotateKeyGen()` with no list). Other steps are composed from them, which is slower. If rotations dominate the time, pass the exact steps (1…63 and −64) to `rotateKeyGen`.
-- **Scales** are rounded back to exactly 2^40 after each rescale (`round_scale`). This adds a relative error of about 1e-6, which is fine here.
+- **Scales are exact, never rounded.** A rescale divides the scale by the dropped prime (close to, not equal to, 2^40). `mul_plain` encodes its plaintext at `prime × 2^40 / ct.scale`, so the result lands exactly on 2^40. The primes are in the public metadata because a context loaded from bytes does not expose `he.qi`. Ciphertext × ciphertext products keep an exactly tracked off-2^40 scale until the next `mul_plain`; `_align` brings a drifted scale back with one multiplication by ones if two such values must be added.
 
 ## Ideas for the real demo
 

@@ -18,7 +18,7 @@ from . import backend as fhe
 from .circuit import forward, pack_input, prepare
 from .model import CTX, EMB, HIDDEN, N, VOCAB, plain_scores
 
-TOL = 1e-3
+TOL = 1e-5  # exact scale management; rounding scales would fail this
 failures = 0
 
 
@@ -90,7 +90,7 @@ def main() -> None:
     dt = time.perf_counter() - t1
     got = back(out)[:V]
     want = plain_scores(x, W1, b1, W2, b2)
-    check("forward pass vs plaintext", got, want, tol=1e-2)
+    check("forward pass vs plaintext", got, want, tol=1e-4)
     print(f"  one encrypted forward pass: {dt:.2f}s, levels used {server.level(out)}")
     print(f"  ciphertext size: {len(owner.ct_to_bytes(owner.encrypt(x)))/1e6:.2f} MB")
 
