@@ -119,7 +119,7 @@ fhe_lm/selftest.py  primitive-by-primitive checks against numpy
 
 ## Related
 
-[fhe-blind-agent](https://github.com/KellerKev/fhe-blind-agent): an AI agent that plans calculations on an encrypted payroll table it can never read.
+[fhe-blind-agent](https://github.com/KellerKev/fhe-blind-agent): an AI agent prepares an EU pay-transparency report on encrypted payroll data, with exact results and protection against singling people out.
 
 ## License
 
