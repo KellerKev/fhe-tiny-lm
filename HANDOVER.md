@@ -1,25 +1,32 @@
 # Handover: fhe-tiny-lm
 
-Status on 2026-12-13: **code written, never run.** It was prepared on a machine where it was not allowed to run. Only a Python syntax check passed. Expect a short round of fixes on the first run.
+Status on 2026-12-13: **runs end to end** on macOS (Apple M4, osx-arm64) with Pyfhel 3.5.0. No code changes were needed.
 
-## What was checked, what was not
+## What was checked
 
 | Item | State |
 |---|---|
-| Python syntax of all modules | checked (`py_compile`) |
-| Pyfhel 3.5.0 method names and signatures used in `backend.py` | checked against the 3.5.0 source archive |
-| Pyfhel actually building on the target machine | **not checked** (no wheels for 3.5.0; it compiles SEAL) |
-| Self-test, training, server, client | **not run** |
-| Sizes and timings in the README | **placeholders**, replace with measured values |
+| `pixi install` (Pyfhel 3.5.0 compiled from source with bundled SEAL) | works; on macOS needs `MACOSX_DEPLOYMENT_TARGET=13.0` (see below) |
+| `selftest-plain` | all checks pass |
+| `selftest` (real CKKS) | all checks pass; forward pass 0.81 s, ciphertext 0.86 MB |
+| `train`, `server`, `client --verify`, `seen` | work; largest encrypted-vs-plain score difference 4.5e-4, top letter identical on every step |
+| Pyfhel level/scale assumptions below | confirmed against the installed 3.5.0 |
+| Sizes and timings in the README | measured on the M4 |
+| Linux build | not tried yet |
 
-## First session on the new server
+## Install note (macOS)
 
-1. `pixi install`
-   - If the Pyfhel build fails, try the system compiler (`apt install build-essential cmake`) and remove `cxx-compiler` from `pixi.toml`, or pin `Pyfhel = "==3.4.3"`.
-2. `pixi run selftest-plain`. This checks the circuit and protocol with plain numpy and must pass before anything else.
-3. `pixi run selftest`. This checks every Pyfhel primitive separately. A failure points at one method in `backend.py` (`PyfhelBackend`).
-4. `pixi run train`, then `pixi run server` and `pixi run client -- --verify`.
-5. Measure: ciphertext sizes, seconds per letter, key sizes. Put the real numbers into the README.
+Pyfhel compiles fine, but uv tags the wheel with the running macOS version (e.g. `macosx_27_0_arm64`) and pixi then rejects it as incompatible. Install with:
+
+    MACOSX_DEPLOYMENT_TARGET=13.0 pixi install
+
+On Linux the HANDOVER fallbacks still apply if the build fails: the system compiler (`apt install build-essential cmake`) without `cxx-compiler`, or `Pyfhel = "==3.4.3"`.
+
+## Next steps
+
+1. `pixi run fetch-names` and retrain: the 195 built-in names make the model repeat itself.
+2. Pass the exact rotation steps to `rotateKeyGen` (1…63 and −64). Rotation keys are 117 MB of the session setup.
+3. Optional: drop `round_scale` and encode plaintexts at the level's prime instead; it removes the ~1e-6 relative error per rescale.
 
 ## Pyfhel details that the code depends on
 

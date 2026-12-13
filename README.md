@@ -2,16 +2,32 @@
 
 **A language model that autocompletes names it never sees.**
 
-You type the start of a name. A server runs a neural network on it and sends back the next letter's scores. The server never sees your letters or its own answers. It computes on encrypted numbers and returns encrypted numbers. Only your machine can read them.
+You type the start of a name. A server runs a neural network on it and sends back scores for the next letter. The server never sees your letters, and it never sees its own answers either. It computes on encrypted numbers and returns encrypted numbers. Only your machine holds the key to read them.
 
-This is the idea behind fully homomorphic encryption (FHE) for AI inference, shrunk until it runs on a laptop.
+This is fully homomorphic encryption (FHE) applied to AI inference, shrunk until it runs on a laptop in under a second per letter.
+
+```text
+name 1: 'ke'
+  + 'v'   top3 v d b   sent 0.86 MB  got 0.26 MB  0.8s
+  + 'i'   top3 i . c   sent 0.86 MB  got 0.26 MB  0.8s
+  + 'n'   top3 n c a   sent 0.86 MB  got 0.26 MB  0.8s
+  ...
+  => kevincentin
+```
+
+And at the same moment, on the server:
+
+```json
+{"event": "step", "received": "0.86 MB", "received_sha256": "64778660c78a9f15",
+ "computed_seconds": 0.79, "sent": "0.26 MB", "levels_used": 3, "can_decrypt": false}
+```
 
 ## Why it matters
 
-Using a hosted model normally means trusting the host with your prompt. Contracts, regions and hardware enclaves reduce that trust. FHE removes it, because the host only ever handles ciphertext. The cost today is speed: every operation is thousands of times slower. This demo makes both sides tangible:
+Using a hosted model normally means trusting the host with your prompt. Contracts, data regions and hardware enclaves reduce that trust. FHE removes it, because the host only ever handles ciphertext. The price today is cost: every operation is many thousands of times more expensive than in plaintext. This demo makes both sides tangible:
 
-- **The promise:** the server's own log shows nothing readable.
-- **The price:** each letter costs seconds and megabytes, not microseconds and bytes.
+- **The promise:** the server's own log shows nothing readable, only sizes, hashes and timings.
+- **The price:** each letter costs about a megabyte and most of a second. In plaintext it would be a few hundred bytes and microseconds.
 
 ## How it works
 
@@ -22,9 +38,9 @@ sequenceDiagram
     C->>S: public context, public key, relinearisation and rotation keys
     loop one round trip per letter
         C->>C: embed the last 3 letters, encrypt (CKKS)
-        C->>S: ciphertext (~1 MB)
+        C->>S: ciphertext (0.86 MB)
         S->>S: W1·x + b1 → x² → W2·h + b2, all on ciphertext
-        S->>C: encrypted scores for 27 letters
+        S->>C: encrypted scores for 27 letters (0.26 MB)
         C->>C: decrypt, pick the next letter
     end
 ```
@@ -34,63 +50,79 @@ The model is deliberately small and FHE-friendly:
 | Part | Choice | Why |
 |---|---|---|
 | Input | 3 letters × 8-value embedding | the client embeds locally, so the server gets numbers, not letters |
-| Hidden layer | 64 units, **x²** activation | FHE computes polynomials; ReLU is a comparison |
-| Depth | 2 layers + 1 square = 3 multiplications | Pyfhel/SEAL cannot "bootstrap" (refresh noise), so the circuit must fit the modulus chain |
-| Matrix × vector | diagonal method: 64 rotations + 64 multiplications per layer | the standard way to multiply a plaintext matrix by a packed ciphertext |
+| Hidden layer | 64 units, **x²** activation | FHE computes polynomials; ReLU would need a comparison |
+| Depth | 2 layers + 1 square = 3 multiplications | Pyfhel/SEAL cannot bootstrap (refresh the noise budget), so the whole circuit must fit the modulus chain |
+| Matrix × vector | diagonal method: up to 64 rotations and 64 plaintext multiplications per layer | the standard way to multiply a plaintext matrix by a packed ciphertext |
 | Next letter | chosen on the client | picking the highest score is a comparison, which CKKS handles badly |
 
 The server's weights are plaintext. The server knows the model, just not your data.
 
 ## Quick start
 
-Requires [pixi](https://pixi.sh). The first install compiles Pyfhel and Microsoft SEAL, which takes several minutes.
+Requires [pixi](https://pixi.sh). The first install compiles Pyfhel 3.5.0 together with Microsoft SEAL, which takes a few minutes.
 
 ```bash
-pixi install
+pixi install              # on macOS: MACOSX_DEPLOYMENT_TARGET=13.0 pixi install (see below)
 pixi run selftest-plain   # logic check, no encryption involved
 pixi run selftest         # every encrypted primitive against numpy
-pixi run train            # ~1 minute, writes model/client_part.npz and model/server_part.npz
+pixi run train            # a few seconds; writes model/client_part.npz and model/server_part.npz
 
-pixi run server           # terminal 1
-pixi run client -- --prefix ka --count 3 --verify   # terminal 2
-pixi run seen             # what the server observed
+pixi run server                                      # terminal 1
+pixi run client -- --prefix ka --count 3 --verify    # terminal 2
+pixi run seen                                        # what the server observed
 ```
 
-`--verify` is a development aid: it loads the server's weights on the client to show that the encrypted scores match the plaintext maths. Leave it out for the honest demo.
+`--verify` is a development aid. It loads the server's weights on the client to show that the encrypted scores match the plaintext maths. Leave it out for the honest demo.
 
-`pixi run fetch-names` swaps the built-in ~200 names for ~32,000, which gives better names without changing anything else.
+`pixi run fetch-names` replaces the built-in 195 names with about 32,000. The model gets noticeably better and nothing else changes.
 
-## What the server sees
+**macOS:** Pyfhel has no prebuilt wheels, so it is compiled locally. On recent macOS versions the compiled wheel is tagged with the running OS version, which pixi then refuses to install. Setting `MACOSX_DEPLOYMENT_TARGET=13.0` for the install fixes this. Linux needs nothing extra.
 
-One line per letter, in `logs/server_view.jsonl` and at `GET /seen`:
+## Measured
 
-```json
-{"event": "step", "received": "1.05 MB", "received_sha256": "3f9a…", "computed_seconds": 2.4,
- "sent": "0.52 MB", "levels_used": 3, "can_decrypt": false}
-```
+Apple M4, macOS, CKKS with n = 16384 (8192 slots), scale 2^40, three 40-bit levels:
 
-Sizes and timings are illustrative until measured on the target machine.
+| | |
+|---|---|
+| Key generation (client) | 0.2–0.7 s |
+| One encrypted forward pass (server) | 0.8 s |
+| Ciphertext sent per letter | 0.86 MB |
+| Encrypted scores returned per letter | 0.26 MB |
+| Public key | 1.1 MB |
+| Relinearisation key | 4.5 MB |
+| Rotation keys (sent once per session) | 117 MB |
+| Largest difference, encrypted vs plaintext scores | 4.5 × 10⁻⁴ (top letter identical on every step) |
+
+Most of the session setup is rotation keys: they are generated for every power-of-two step, and the server composes the other steps from them. Generating keys only for the steps the circuit uses would shrink the setup considerably.
 
 ## Limits
 
 This is a teaching demo, not a security product.
 
-- **Scale:** a 3-letter context and about 3,600 weights, not an 8-billion-parameter model. There is no attention layer.
+- **Scale:** a 3-letter context and about 3,600 weights, not a model with billions of parameters. There is no attention layer.
 - **Correctness:** a dishonest server can return a wrong ciphertext, and the client cannot tell.
 - **Metadata:** the server sees request sizes, timing and how many letters you generate.
-- **Precision:** CKKS is approximate. The scores differ from plaintext in the fourth to sixth decimal place.
-- **No review:** the parameters (n = 16384, 3 × 40-bit levels, 128-bit security per SEAL's defaults) have not been reviewed by a cryptographer.
+- **Precision:** CKKS is approximate. Scores differ from the plaintext computation around the fourth decimal place.
+- **No review:** the parameters (n = 16384, 3 × 40-bit levels, SEAL's 128-bit security defaults) have not been reviewed by a cryptographer.
 
 ## Layout
 
 ```
 fhe_lm/backend.py   Pyfhel CKKS backend + a plain numpy stand-in with the same interface
 fhe_lm/circuit.py   the encrypted forward pass (diagonal method, x², slot layout)
-fhe_lm/model.py     training in numpy; weights split into client and server parts
+fhe_lm/model.py     training in numpy; weights split into a client part and a server part
 fhe_lm/server.py    FastAPI: /session, /step, /seen
 fhe_lm/client.py    key generation, encryption, letter-by-letter generation
 fhe_lm/selftest.py  primitive-by-primitive checks against numpy
 ```
+
+## Related
+
+[fhe-blind-agent](https://github.com/KellerKev/fhe-blind-agent): an AI agent that plans calculations on an encrypted payroll table it can never read.
+
+## License
+
+[MIT](LICENSE)
 
 ## Contact
 
