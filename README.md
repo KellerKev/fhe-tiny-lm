@@ -73,6 +73,20 @@ The model here is tiny on purpose, but the pattern is the one private AI inferen
 
 For computing on encrypted *tables* with an AI agent planning the work, see [fhe-blind-agent](https://github.com/KellerKev/fhe-blind-agent).
 
+## Try it in your browser
+
+```bash
+pixi run ui                # then open http://127.0.0.1:8000
+```
+
+Type the start of a name and watch both sides at once: on the left, what your computer sees (the name growing letter by letter, and the model's top guesses); on the right, what the server sees, taken from the server's own log. Each entry there is one locked message: its size, a few of its bytes, how long the server worked on it, and `can read it: no`.
+
+![The browser demo: names on the left, the server's view on the right](docs/ui.png)
+
+- **▶ Play the demo** runs everything on its own. Opening `http://127.0.0.1:8000/?autoplay` starts it straight away.
+- **Show technical details** adds the fingerprint of every message, checked against what your computer sent, and the key sizes.
+- `pixi run ui` is the client: it holds the key, and it starts the model server as a separate program if none is running. The first start trains the model (a few seconds). `--server http://other-host:8765` uses a model server elsewhere.
+
 ---
 
 ## See it run
@@ -182,6 +196,8 @@ fhe_lm/circuit.py   the encrypted forward pass (diagonal method, x², slot layou
 fhe_lm/model.py     training in numpy; weights split into a client part and a server part
 fhe_lm/server.py    FastAPI: /session, /step, /seen
 fhe_lm/client.py    key generation, encryption, letter-by-letter generation
+fhe_lm/ui_server.py the browser demo: the client with a web page, streaming each step
+fhe_lm/ui/          the page itself: plain HTML, CSS and JavaScript, no external scripts
 fhe_lm/selftest.py  primitive-by-primitive checks against numpy
 docs/demo.tape      the README animation (vhs docs/demo.tape, with docs/demo-panes.sh)
 ```

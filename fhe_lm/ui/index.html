@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fhe-tiny-lm: autocomplete that never sees your letters</title>
+<link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="hero"><img src="/logo.svg" alt="fhe-tiny-lm: a language model that autocompletes names it never sees"></header>
+
+<nav class="roles">
+  <div class="role"><span class="icon">💻</span><div><b>Your computer</b><small>knows the letters · holds the only key</small></div></div>
+  <div class="role"><span class="icon">☁️</span><div><b>AI server</b><small>runs the model · gets locked data only</small></div></div>
+  <div class="counter"><span id="c-read">0</span><small>letters the server could read</small></div>
+  <div class="counter"><span id="c-sent">0</span><small>locked messages sent</small></div>
+</nav>
+
+<main>
+  <p class="intro">You type the start of a name. A small AI on a server suggests how it continues, letter by letter.
+    The twist: <b>everything is locked before it leaves your computer</b>, and the server does its work on the locked data.
+    It never sees what you typed or what it suggested. <button id="btn-play" class="primary small">▶ play the demo</button></p>
+
+  <section class="step" id="step1">
+    <div class="stepnum">1</div>
+    <div class="body">
+      <h2>Your computer makes a key</h2>
+      <p>The key has two halves. The <b>public</b> half can only lock, and goes to the server so it can compute on locked data.
+        The <b>secret</b> half can unlock, and never leaves your computer.</p>
+      <button id="btn-keys" class="primary">🔑 Make my key</button>
+      <div id="out1" class="out"></div>
+    </div>
+  </section>
+
+  <section class="step" id="step2">
+    <div class="stepnum">2</div>
+    <div class="body">
+      <h2>Type the start of a name</h2>
+      <p>Each letter the AI adds is one round trip: your computer locks the last three letters, the server runs its model on them,
+        and sends back locked scores for every possible next letter. Only your computer can unlock them and pick one.</p>
+      <div class="controls">
+        <label>Start of a name<input id="prefix" value="ka" maxlength="8" autocomplete="off" spellcheck="false"></label>
+        <label>How many names<select id="count"><option>1</option><option selected>3</option><option>5</option></select></label>
+        <label>Style<select id="temp">
+          <option value="0">predictable (always the top letter)</option>
+          <option value="0.8" selected>natural</option>
+          <option value="1.3">adventurous</option>
+        </select></label>
+      </div>
+      <button id="btn-go" class="primary">✨ Complete it</button>
+      <span id="err" class="err" hidden></span>
+      <label class="toggle"><input type="checkbox" id="tech"> show technical details</label>
+
+      <div class="split">
+        <div class="panel side-you">
+          <h3>💻 What your computer sees</h3>
+          <div id="names" class="names"><p class="hint">The names appear here, letter by letter.</p></div>
+        </div>
+        <div class="panel side-server">
+          <h3>☁️ What the server sees <small>(from the server's own log)</small></h3>
+          <div id="seen" class="seen"><p class="hint">Every message the server receives appears here.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" id="step3">
+    <div class="stepnum">3</div>
+    <div class="body">
+      <h2>What just happened</h2>
+      <div id="out3"><p class="hint">A summary appears after the names are done.</p></div>
+    </div>
+  </section>
+
+  <p class="foot">The model is tiny on purpose: it only invents names, and a reply takes about a second.
+    The point is how it runs, not what it writes. The same technique works for larger models, just slower.
+    The page talks to a program on your own computer (<code>pixi run ui</code>), which holds the key;
+    the model server is a separate program that never gets it.</p>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

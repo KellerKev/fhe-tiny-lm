@@ -5,7 +5,7 @@
 Endpoints
   POST /session   public context + public/relinearisation/rotation keys (JSON, base64)
   POST /step      one encrypted input (application/octet-stream) -> encrypted scores
-  GET  /seen      everything this server has observed, as it observed it
+  GET  /seen      everything this server has observed, as it observed it (?last=n)
 
 The server logs only what it really receives: sizes, hashes, timings. That
 log is the point of the demo: put it next to the client's output.
@@ -109,7 +109,9 @@ async def step(request: Request, x_session: str = Header(...)):
 
 
 @app.get("/seen")
-def seen():
+def seen(last: int = 0):
+    """The log; ``?last=n`` returns only the newest n entries."""
     if not LOG.exists():
         return []
-    return [json.loads(line) for line in LOG.read_text().splitlines()]
+    lines = LOG.read_text().splitlines()
+    return [json.loads(line) for line in (lines[-last:] if last > 0 else lines)]
