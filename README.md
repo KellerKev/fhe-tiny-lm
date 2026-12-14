@@ -77,7 +77,7 @@ pixi run seen                                        # what the server observed
 
 `pixi run fetch-names` replaces the built-in 195 names with about 32,000. The model gets noticeably better and nothing else changes.
 
-**macOS:** Pyfhel has no prebuilt wheels, so it is compiled locally. On recent macOS versions the compiled wheel is tagged with the running OS version, which pixi then refuses to install. Setting `MACOSX_DEPLOYMENT_TARGET=13.0` for the install fixes this. Linux needs nothing extra.
+**macOS:** Pyfhel has no prebuilt wheels, so it is compiled locally. On recent macOS versions the compiled wheel is tagged with the running OS version, which pixi then refuses to install. Setting `MACOSX_DEPLOYMENT_TARGET=13.0` for the install fixes this. On Linux, the build only needs `git` on the path, because SEAL fetches its third-party libraries while building.
 
 ## Measured
 

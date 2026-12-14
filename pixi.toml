@@ -2,7 +2,7 @@
 name = "fhe-tiny-lm"
 description = "A tiny language model that autocompletes names it never sees (CKKS via Pyfhel)"
 channels = ["conda-forge"]
-platforms = ["linux-64", "osx-arm64"]
+platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
 
 [dependencies]
 python = "3.12.*"
@@ -14,6 +14,15 @@ httpx = "*"
 cmake = ">=3.20"
 cxx-compiler = "*"
 make = "*"
+
+# SEAL builds static libraries with a plain `ar`; the conda compilers only ship
+# a prefixed one. Without this, Pyfhel builds "successfully" on Linux with a
+# libAfhel.so that is missing every SEAL symbol.
+[target.linux-64.dependencies]
+binutils = "*"
+
+[target.linux-aarch64.dependencies]
+binutils = "*"
 
 [pypi-dependencies]
 Pyfhel = "==3.5.0"

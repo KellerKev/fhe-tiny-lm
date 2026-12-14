@@ -13,7 +13,7 @@ Status on 2026-12-13: **runs end to end** on macOS (Apple M4, osx-arm64) with Py
 | Exact scale management (no `round_scale`) | done; per-multiplication error 1.2e-6 → 1.2e-8, forward pass 2.1e-5 → 1.4e-6; selftest tolerances tightened to 1e-5 / 1e-4 |
 | Pyfhel level/scale assumptions below | confirmed against the installed 3.5.0 |
 | Sizes and timings in the README | measured on the M4 |
-| Linux build | not tried yet |
+| Linux build | linux-aarch64 in Docker (`ghcr.io/prefix-dev/pixi`): `pixi install --locked`, `selftest-plain` and `selftest` pass. linux-64 is locked but not built yet |
 
 ## Install note (macOS)
 
@@ -21,7 +21,7 @@ Pyfhel compiles fine, but uv tags the wheel with the running macOS version (e.g.
 
     MACOSX_DEPLOYMENT_TARGET=13.0 pixi install
 
-On Linux the HANDOVER fallbacks still apply if the build fails: the system compiler (`apt install build-essential cmake`) without `cxx-compiler`, or `Pyfhel = "==3.4.3"`.
+On Linux, SEAL's build needs `git` (it clones its third-party libraries) and a plain `ar`. pixi.toml adds conda-forge `binutils` for the Linux targets. Without it, Pyfhel builds "successfully" but `libAfhel.so` is missing every SEAL symbol and the import fails.
 
 ## Next steps
 
