@@ -13,7 +13,7 @@ Status on 2026-12-13: **runs end to end** on macOS (Apple M4, osx-arm64) with Py
 | Exact scale management (no `round_scale`) | done; per-multiplication error 1.2e-6 → 1.2e-8, forward pass 2.1e-5 → 1.4e-6; selftest tolerances tightened to 1e-5 / 1e-4 |
 | Pyfhel level/scale assumptions below | confirmed against the installed 3.5.0 |
 | Sizes and timings in the README | measured on the M4 |
-| Linux build | linux-aarch64 in Docker (`ghcr.io/prefix-dev/pixi`): `pixi install --locked`, `selftest-plain` and `selftest` pass. linux-64 is locked but not built yet |
+| Linux build | linux-aarch64 in Docker (`ghcr.io/prefix-dev/pixi`): `pixi install --locked`, `selftest-plain` and `selftest` pass. linux-64 is locked but not built here; the same Pyfhel build passes on linux-64 in fhe-blind-agent's Docker image |
 
 ## Install note (macOS)
 
