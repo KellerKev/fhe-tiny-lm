@@ -1,12 +1,81 @@
-# fhe-tiny-lm
+<p align="center"><img src="docs/logo.svg" alt="fhe-tiny-lm: a language model that autocompletes names it never sees" width="100%"></p>
 
-![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue) ![Encryption: CKKS](https://img.shields.io/badge/encryption-CKKS-2ea44f) ![Runs on a laptop](https://img.shields.io/badge/runs%20on-a%20laptop-8250df)
+<p align="center">
+<img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"> <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-blue"> <img alt="Encryption: CKKS" src="https://img.shields.io/badge/encryption-CKKS-2ea44f"> <img alt="Runs on a laptop" src="https://img.shields.io/badge/runs%20on-a%20laptop-8250df">
+</p>
 
-**A language model that autocompletes names it never sees.**
+## In plain words
 
-You type the start of a name. A server runs a neural network on it and sends back scores for the next letter. The server never sees your letters, and it never sees its own answers either. It computes on encrypted numbers and returns encrypted numbers. Only your machine holds the key to read them.
+Think of a glovebox in a lab: a sealed box with gloves built into the side. You can work on what's inside without ever touching or seeing it directly.
 
-This is fully homomorphic encryption (FHE) applied to AI inference, shrunk until it runs on a laptop in under a second per letter.
+- 🔒 **You put your text in a locked box** on your own device. Only you have the key.
+- 🧤 **The AI server works through the gloves.** It runs its model on the contents of the box without being able to open it.
+- 📦 **It hands back another locked box** holding the answer, which it can't read either.
+- 🔑 **You unlock the answer** on your device.
+
+The locked box is real: *homomorphic encryption* lets a computer calculate with data it cannot read. This project shows it with a tiny AI that suggests how a name continues, one letter at a time.
+
+## The problem
+
+Every time you use an online AI, the provider receives what you type. Contracts, data-protection rules and "we don't store your data" promises reduce the risk, but in the end you have to trust them. For medical notes, legal drafts or HR cases, that's often a reason not to use AI at all.
+
+```mermaid
+flowchart LR
+    Y["🧑 You type<br/>sensitive text"] --> S["☁️ AI server"]
+    S --> A["💬 Answer"]
+    S -.-> E["👀 The provider<br/>can read your text"]
+    classDef bad fill:#fee2e2,stroke:#dc2626,color:#111
+    class E bad
+```
+
+## The solution
+
+The text is locked before it leaves your device, and it stays locked the whole time it's on the server.
+
+```mermaid
+flowchart LR
+    Y["🧑 You type 'ka'"] --> L["🔒 Locked<br/>on your device"]
+    L --> S["☁️ AI server runs<br/>its model on the<br/>locked letters"]
+    S --> LA["📦 Locked<br/>suggestion"]
+    LA --> U["🔑 Unlocked on<br/>your device:<br/>'karina'"]
+    S -.-> LOG["📓 Server's log:<br/>only sizes and timings"]
+    classDef lock fill:#dcfce7,stroke:#16a34a,color:#111
+    classDef mine fill:#dbeafe,stroke:#2563eb,color:#111
+    class L,S,LA lock
+    class Y,U mine
+```
+
+| | Sees your text? | Sees the answer? | Holds the key? |
+|---|---|---|---|
+| 🧑 You | yes | yes | yes |
+| ☁️ The AI server | no | no | no |
+
+## What happens in the demo
+
+1. 🔑 **Your computer makes a key pair.** It sends the server only the "public" part, which can lock but never unlock.
+2. ⌨️ **You start a name**, for example "ka".
+3. 🔒 **Your computer locks the last few letters** and sends them to the server (about one megabyte).
+4. 🧤 **The server runs its small neural network on the locked data** and sends back locked scores for every possible next letter.
+5. 🔑 **Your computer unlocks the scores**, picks a letter and repeats until the name is complete: karlos, kathana, karina.
+6. 📓 **Meanwhile, the server writes down everything it saw:** message sizes, fingerprints, timings, and `can decrypt: false`. Not a single letter.
+
+**The catch:** it's slow and heavy. Each letter costs about a megabyte of traffic and most of a second, for a model with a few thousand parameters. A chatbot like ChatGPT this way is still far off. Small, specialised models on sensitive data already work.
+
+## Where this leads
+
+The model here is tiny on purpose, but the pattern is the one private AI inference needs:
+
+| Today | With FHE inference |
+|---|---|
+| A hosted model sees every prompt; you trust contracts, regions and enclaves | the host computes on ciphertext and cannot read the prompt or the answer |
+| Sensitive text (medical notes, legal drafts, HR cases) stays away from hosted models | small, specialised models (scoring, classification, autocomplete) can run on data the host never sees |
+| "Trust us, we don't log" | the server's log is the proof: sizes, hashes, timings, `can decrypt: false` |
+
+For computing on encrypted *tables* with an AI agent planning the work, see [fhe-blind-agent](https://github.com/KellerKev/fhe-blind-agent).
+
+---
+
+## See it run
 
 ![Left: the client generates names. Right: everything the server ever sees.](docs/demo.gif)
 
@@ -26,26 +95,7 @@ And at the same moment, the server's own log (`pixi run seen`; the terminal show
  "computed_seconds": 0.79, "sent": "0.26 MB", "levels_used": 3, "can_decrypt": false}
 ```
 
-## Why it matters
-
-Using a hosted model normally means trusting the host with your prompt. Contracts, data regions and hardware enclaves reduce that trust. FHE removes it, because the host only ever handles ciphertext. The price today is cost: every operation is many thousands of times more expensive than in plaintext. This demo makes both sides tangible:
-
-- **The promise:** the server's own log shows nothing readable, only sizes, hashes and timings.
-- **The price:** each letter costs about a megabyte and most of a second. In plaintext it would be a few hundred bytes and microseconds.
-
-## Where this leads
-
-The model here is tiny on purpose, but the pattern is the one private AI inference needs:
-
-| Today | With FHE inference |
-|---|---|
-| A hosted model sees every prompt; you trust contracts, regions and enclaves | the host computes on ciphertext and cannot read the prompt or the answer |
-| Sensitive text (medical notes, legal drafts, HR cases) stays away from hosted models | small, specialised models (scoring, classification, autocomplete) can run on data the host never sees |
-| "Trust us, we don't log" | the server's log is the proof: sizes, hashes, timings, `can decrypt: false` |
-
-What it costs today: about a megabyte and most of a second per letter for a model with a few thousand parameters. Large language models under FHE are still far away. Small models on sensitive data, like this one, already work.
-
-For computing on encrypted *tables* with an AI agent planning the work, see [fhe-blind-agent](https://github.com/KellerKev/fhe-blind-agent).
+In technical terms: this is fully homomorphic encryption (FHE, the CKKS scheme) applied to neural-network inference. The server holds the model weights in plaintext and public keys only; the client holds the secret key.
 
 ## How it works
 
