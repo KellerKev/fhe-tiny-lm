@@ -45,7 +45,20 @@ def _seen(event: dict) -> None:
     LOG.parent.mkdir(exist_ok=True)
     with LOG.open("a") as f:
         f.write(json.dumps(event) + "\n")
-    print("[server sees]", json.dumps(event))
+    print(_console_line(event), flush=True)
+
+
+def _console_line(e: dict) -> str:
+    """One readable line per event for the terminal; the JSONL log keeps every field."""
+    if e["event"] == "session":
+        total = sum(e["received_bytes"].values()) / 1e6
+        return (f"[server sees] {e['t']} new session, {total:.1f} MB of public keys, "
+                f"secret key: {str(e['secret_key_present']).lower()}")
+    if e["event"] == "step":
+        return (f"[server sees] {e['t']} in {e['received']} (sha256 {e['received_sha256'][:8]}…) "
+                f"{e['computed_seconds']:.2f}s, out {e['sent']}, can decrypt: "
+                f"{str(e['can_decrypt']).lower()}")
+    return f"[server sees] {json.dumps(e)}"
 
 
 @app.get("/")

@@ -1,10 +1,14 @@
 # fhe-tiny-lm
 
+![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue) ![Encryption: CKKS](https://img.shields.io/badge/encryption-CKKS-2ea44f) ![Runs on a laptop](https://img.shields.io/badge/runs%20on-a%20laptop-8250df)
+
 **A language model that autocompletes names it never sees.**
 
 You type the start of a name. A server runs a neural network on it and sends back scores for the next letter. The server never sees your letters, and it never sees its own answers either. It computes on encrypted numbers and returns encrypted numbers. Only your machine holds the key to read them.
 
 This is fully homomorphic encryption (FHE) applied to AI inference, shrunk until it runs on a laptop in under a second per letter.
+
+![Left: the client generates names. Right: everything the server ever sees.](docs/demo.gif)
 
 ```text
 name 1: 'ke'
@@ -15,7 +19,7 @@ name 1: 'ke'
   => kevincentin
 ```
 
-And at the same moment, on the server:
+And at the same moment, the server's own log (`pixi run seen`; the terminal shows a one-line summary of each entry):
 
 ```json
 {"event": "step", "received": "0.86 MB", "received_sha256": "64778660c78a9f15",
@@ -28,6 +32,20 @@ Using a hosted model normally means trusting the host with your prompt. Contract
 
 - **The promise:** the server's own log shows nothing readable, only sizes, hashes and timings.
 - **The price:** each letter costs about a megabyte and most of a second. In plaintext it would be a few hundred bytes and microseconds.
+
+## Where this leads
+
+The model here is tiny on purpose, but the pattern is the one private AI inference needs:
+
+| Today | With FHE inference |
+|---|---|
+| A hosted model sees every prompt; you trust contracts, regions and enclaves | the host computes on ciphertext and cannot read the prompt or the answer |
+| Sensitive text (medical notes, legal drafts, HR cases) stays away from hosted models | small, specialised models (scoring, classification, autocomplete) can run on data the host never sees |
+| "Trust us, we don't log" | the server's log is the proof: sizes, hashes, timings, `can decrypt: false` |
+
+What it costs today: about a megabyte and most of a second per letter for a model with a few thousand parameters. Large language models under FHE are still far away. Small models on sensitive data, like this one, already work.
+
+For computing on encrypted *tables* with an AI agent planning the work, see [fhe-blind-agent](https://github.com/KellerKev/fhe-blind-agent).
 
 ## How it works
 
@@ -115,6 +133,7 @@ fhe_lm/model.py     training in numpy; weights split into a client part and a se
 fhe_lm/server.py    FastAPI: /session, /step, /seen
 fhe_lm/client.py    key generation, encryption, letter-by-letter generation
 fhe_lm/selftest.py  primitive-by-primitive checks against numpy
+docs/demo.tape      the README animation (vhs docs/demo.tape, with docs/demo-panes.sh)
 ```
 
 ## Related
