@@ -10,6 +10,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let keys = null;
 let sent = 0;
+let spotsTotal = 0;
 
 $("#tech").addEventListener("change", (e) => document.body.classList.toggle("tech", e.target.checked));
 
@@ -60,6 +61,15 @@ function guesses(top) {
   ).join("");
 }
 
+$("#cheat").addEventListener("change", async (e) => {
+  showError("");
+  const r = await fetch("/api/cheat?on=" + e.target.checked, { method: "POST" });
+  if (!r.ok) {
+    e.target.checked = false;
+    showError((await r.json().catch(() => ({}))).detail || "could not switch the server");
+  }
+});
+
 function seenEntry(ev) {
   const s = ev.server;
   const div = document.createElement("div");
@@ -75,6 +85,7 @@ function seenEntry(ev) {
     <span class="meta">· worked ${esc(s.computed_seconds)} s · ${esc(s.sent)} locked back ·</span>
     can read it: <span class="no">${s.can_decrypt ? "YES" : "no"}</span>
     <div class="bytes">${esc(bytes)} …</div>
+    ${ev.type === "spot" ? `<div class="techonly spottag">↑ this one was a hidden spot check; nothing in it tells the server</div>` : ""}
     <div class="techonly meta">${esc(s.t)} · fingerprint ${esc(s.received_sha256)}
       <span class="match">${same ? "✓ same bytes your computer sent" : "✗ differs"}</span> · levels used ${esc(s.levels_used)}</div>`;
   return div;
@@ -90,9 +101,12 @@ function complete() {
     $("#btn-keys").disabled = true;
     $("#names").innerHTML = "";
     $("#seen").innerHTML = "";
+    $("#spots").hidden = true;
+    $("#spots").classList.remove("failed");
+    $("#out3").querySelector(".alert")?.remove();
     $("#step2").classList.remove("done");
     const started = performance.now();
-    let msgs = 0, mb = 0, rtt = 0;
+    let msgs = 0, mb = 0, rtt = 0, spots = 0, caught = null;
     const done = [];
     let cur = null;
 
@@ -127,12 +141,42 @@ function complete() {
         const seen = $("#seen");
         seen.appendChild(seenEntry(ev));
         seen.scrollTop = seen.scrollHeight;
+      } else if (ev.type === "spot") {
+        msgs += 1; mb += ev.sent_mb + ev.got_mb; rtt += ev.rtt;
+        sent += 1;
+        $("#c-sent").textContent = sent;
+        const seen = $("#seen");
+        seen.appendChild(seenEntry(ev));
+        seen.scrollTop = seen.scrollHeight;
+        if (ev.ok) {
+          spots += 1; spotsTotal += 1;
+          $("#c-spot").textContent = spotsTotal;
+          const el = $("#spots");
+          el.hidden = false;
+          el.textContent = `🔎 ${spots} hidden spot check${spots === 1 ? "" : "s"} passed: no wrong answers so far`;
+        }
+      } else if (ev.type === "untrusted") {
+        caught = ev.diff;
+        // Earlier answers in this run may have been wrong too: distrust all of them.
+        document.querySelectorAll("#names .name").forEach((el) => el.classList.add("untrusted"));
+        const sp = $("#spots");
+        sp.hidden = false;
+        sp.classList.add("failed");
+        sp.textContent = `🔎 ${spots} spot check${spots === 1 ? "" : "s"} passed, then 1 failed`;
+        const a = document.createElement("div");
+        a.className = "alert";
+        a.innerHTML = `<b>🚨 Caught: the server answered a spot check wrongly</b> (off by ${ev.diff.toFixed(1)}, where an honest answer is off by less than 0.001).
+          It couldn't tell the test from a real question, so its other answers can't be trusted either. Your computer stopped.
+          The server still learned nothing: cheating breaks the answers, not the lock.`;
+        $("#names").prepend(a);
+        summary(done, msgs, mb, rtt, (performance.now() - started) / 1000, spots, caught);
+        finish();
       } else if (ev.type === "done_name") {
         cur.classList.add("finished");
         done.push(ev.name);
       } else if (ev.type === "done") {
         $("#step2").classList.add("done");
-        summary(done, msgs, mb, rtt, (performance.now() - started) / 1000);
+        summary(done, msgs, mb, rtt, (performance.now() - started) / 1000, spots, caught);
         finish();
       } else if (ev.type === "error") {
         showError(ev.message);
@@ -147,14 +191,18 @@ function complete() {
   });
 }
 
-function summary(names, msgs, mb, rtt, secs) {
+function summary(names, msgs, mb, rtt, secs, spots = 0, caught = null) {
+  const head = caught !== null
+    ? `<div class="alert"><b>The server cheated and was caught</b> by a hidden spot check. Your computer stopped and doesn't trust this server's answers.</div>`
+    : `<p>Your computer now shows <b>${names.map((n) => esc(n)).join(", ")}</b>. The server did all the model's work, yet:</p>`;
   $("#out3").innerHTML = `
-    <p>Your computer now shows <b>${names.map((n) => esc(n)).join(", ")}</b>. The server did all the model's work, yet:</p>
+    ${head}
     <div class="facts">
       <div class="fact good"><b>0</b><small>letters the server could read, of everything you typed and it suggested</small></div>
-      <div class="fact"><b>${msgs}</b><small>locked messages, one per letter</small></div>
+      <div class="fact"><b>${msgs}</b><small>locked messages: one per letter, plus ${spots + (caught !== null ? 1 : 0)} spot check${spots + (caught !== null ? 1 : 0) === 1 ? "" : "s"}</small></div>
       <div class="fact"><b>${mb.toFixed(1)} MB</b><small>of locked data back and forth</small></div>
-      <div class="fact"><b>${(rtt / Math.max(msgs, 1)).toFixed(1)} s</b><small>per letter, about ${secs.toFixed(0)} s in total</small></div>
+      <div class="fact"><b>${(rtt / Math.max(msgs, 1)).toFixed(1)} s</b><small>per message, about ${secs.toFixed(0)} s in total</small></div>
+      <div class="fact ${caught !== null ? "bad" : "good"}"><b>${caught !== null ? "caught" : spots + " passed"}</b><small>hidden spot checks, indistinguishable from real questions</small></div>
     </div>
     <p class="hint">The right-hand panel is the server's own log. It holds sizes, fingerprints and timings — nothing it could turn back into a letter.
       Without encryption, the same log would have to be trusted to leave things out.</p>`;

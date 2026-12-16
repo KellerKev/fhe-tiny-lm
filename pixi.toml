@@ -32,6 +32,7 @@ train          = "python -m fhe_lm.model train"
 selftest       = "python -m fhe_lm.selftest"
 selftest-plain = { cmd = "python -m fhe_lm.selftest", env = { FHE_BACKEND = "plain" } }
 server         = "uvicorn fhe_lm.server:app --host 127.0.0.1 --port 8765"
+server-cheating = { cmd = "uvicorn fhe_lm.server:app --host 127.0.0.1 --port 8765", env = { FHE_CHEAT = "0.3" } }
 client         = "python -m fhe_lm.client"
 client-plain   = { cmd = "python -m fhe_lm.client", env = { FHE_BACKEND = "plain" } }
 ui             = "python -m fhe_lm.ui_server"

@@ -14,8 +14,11 @@ CKKS chain without bootstrapping (Pyfhel/SEAL cannot bootstrap).
 The trained weights are split on purpose:
   model/client_part.npz  vocabulary + embedding table (the client embeds locally)
   model/server_part.npz  W1, b1, W2, b2               (the server computes on ciphertexts)
+  model/spot_checks.npz  test inputs with their correct scores, published with
+                         the client part so clients can catch a server that cheats
 
 Usage:  python -m fhe_lm.model train [--steps 4000]
+        python -m fhe_lm.model spotchecks   # (re)write only the spot checks
 """
 
 from __future__ import annotations
@@ -151,6 +154,32 @@ def train(steps: int, seed: int = 42) -> None:
     np.savez(MODEL_DIR / "client_part.npz", C=w.C, vocab=np.array(VOCAB), ctx=CTX)
     np.savez(MODEL_DIR / "server_part.npz", W1=w.W1, b1=w.b1, W2=w.W2, b2=w.b2, N=N)
     print(f"saved {MODEL_DIR/'client_part.npz'} and {MODEL_DIR/'server_part.npz'}")
+    write_spot_checks()
+
+
+SPOT_CHECKS = 64
+
+
+def write_spot_checks(seed: int = 1) -> None:
+    """What the model's publisher ships next to the client part: real contexts and
+    the scores the model must give for them. The server sees these only as
+    ciphertexts, indistinguishable from real queries."""
+    C, _, _ = load_client_part()
+    W1, b1, W2, b2, _ = load_server_part()
+    X = np.unique(build_dataset(load_names())[0], axis=0)   # contexts real queries contain
+    rng = np.random.default_rng(seed)
+    ctx = X[rng.choice(len(X), size=min(SPOT_CHECKS, len(X)), replace=False)]
+    scores = np.stack([plain_scores(embed(C, c), W1, b1, W2, b2) for c in ctx])
+    np.savez(MODEL_DIR / "spot_checks.npz", ctx=ctx, scores=scores)
+    print(f"saved {MODEL_DIR/'spot_checks.npz'} ({len(ctx)} spot checks)")
+
+
+def load_spot_checks() -> tuple[np.ndarray, np.ndarray]:
+    p = MODEL_DIR / "spot_checks.npz"
+    if not p.exists():
+        raise FileNotFoundError(f"{p} missing: run `pixi run train` (or `python -m fhe_lm.model spotchecks`)")
+    d = np.load(p)
+    return d["ctx"], d["scores"]
 
 
 def load_client_part():
@@ -165,11 +194,13 @@ def load_server_part():
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["train"])
+    ap.add_argument("cmd", choices=["train", "spotchecks"])
     ap.add_argument("--steps", type=int, default=4000)
     args = ap.parse_args()
     if args.cmd == "train":
         train(args.steps)
+    else:
+        write_spot_checks()
 
 
 if __name__ == "__main__":

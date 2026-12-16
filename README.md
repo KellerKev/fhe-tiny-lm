@@ -50,6 +50,8 @@ flowchart LR
 | 🧑 You | yes | yes | yes |
 | ☁️ The AI server | no | no | no |
 
+The server can't read anything. Could it simply give wrong answers? It could try, but hidden spot checks catch it, and even then it learns nothing.
+
 ## What happens in the demo
 
 1. 🔑 **Your computer makes a key pair.** It sends the server only the "public" part, which can lock but never unlock.
@@ -58,6 +60,7 @@ flowchart LR
 4. 🧤 **The server runs its small neural network on the locked data** and sends back locked scores for every possible next letter.
 5. 🔑 **Your computer unlocks the scores**, picks a letter and repeats until the name is complete: karlos, kathana, karina.
 6. 📓 **Meanwhile, the server writes down everything it saw:** message sizes, fingerprints, timings, and `can decrypt: false`. Not a single letter.
+7. 🔎 **Your computer also checks the server's work.** At random, it slips in test questions whose correct answers it knows. Locked, they look exactly like real ones, so a server that answers wrongly gets caught. See [Can the server cheat?](#can-the-server-cheat)
 
 **The catch:** it's slow and heavy. Each letter costs about a megabyte of traffic and most of a second, for a model with a few thousand parameters. A chatbot like ChatGPT this way is still far off. Small, specialised models on sensitive data already work.
 
@@ -84,7 +87,8 @@ Type the start of a name and watch both sides at once: on the left, what your co
 ![The browser demo: names on the left, the server's view on the right](docs/ui.png)
 
 - **▶ Play the demo** runs everything on its own. Opening `http://127.0.0.1:8000/?autoplay` starts it straight away.
-- **Show technical details** adds the fingerprint of every message, checked against what your computer sent, and the key sizes.
+- **Show technical details** adds the fingerprint of every message, checked against what your computer sent, and the key sizes. It also marks which messages were spot checks, which the server itself can't tell.
+- **😈 Make the server cheat** has the server answer about 30% of messages wrongly. The next spot check catches it, and your computer stops trusting it.
 - `pixi run ui` is the client: it holds the key, and it starts the model server as a separate program if none is running. The first start trains the model (a few seconds). `--server http://other-host:8765` uses a model server elsewhere.
 
 ---
@@ -125,6 +129,7 @@ sequenceDiagram
         S->>C: encrypted scores for 27 letters (0.26 MB)
         C->>C: decrypt, pick the next letter
     end
+    Note over C,S: at random, also a spot check with a known answer, indistinguishable from a real query
 ```
 
 The model is deliberately small and FHE-friendly:
@@ -140,6 +145,22 @@ The model is deliberately small and FHE-friendly:
 
 The server's weights are plaintext. The server knows the model, just not your data.
 
+### Can the server cheat?
+
+Encryption stops the server from *reading* your text. It doesn't stop the server from *answering wrongly*. A server could skip work, run a cheaper model or return noise, all on ciphertexts it can't read. Your computer has no model weights, so it can't simply recompute the answer. That is the usual weak spot of computing on encrypted data. Here it is covered by **hidden spot checks**:
+
+- The model's publisher ships a set of test inputs with their correct scores next to the client's part of the model (`model/spot_checks.npz`, 64 of them, written by `pixi run train`).
+- Before each real query, the client sends one of them with a 25% chance (`--spot-checks`, adjustable). Encrypted, a test is indistinguishable from a real query: same size, fresh randomness, no marker.
+- The answer must match the known scores to within 0.001, while an honest answer is off by about 0.00003. If it doesn't match, the client stops and treats everything this server said as untrusted.
+
+The server can't answer the tests honestly and cheat on the rest, because it can't tell them apart. A server that answers a fraction *f* of messages wrongly survives *k* spot checks with probability (1 − *f*)^*k*. One wrong answer in four survives ten checks about 6% of the time; a server that always cheats is caught at the first check. In every case cheating breaks the answers, not the lock. The server still learns nothing about your text.
+
+![Caught: the server answered a spot check wrongly, and every name from that run is marked untrusted](docs/cheat.png)
+
+Try it: `pixi run server-cheating` (30% wrong answers) and `pixi run client`, or tick **😈 make the server cheat** in the browser demo. `pixi run selftest` checks that honest answers pass and wrong ones are caught.
+
+What spot checks don't cover: a server built to agree with the model on exactly the published test inputs and differ elsewhere. A second, private set of tests held by an auditor closes that gap. Proofs that an encrypted computation was done correctly (verifiable FHE) would close it for good, but they are still a research topic and far too slow today.
+
 ## Quick start
 
 Requires [pixi](https://pixi.sh). The first install compiles Pyfhel 3.5.0 together with Microsoft SEAL, which takes a few minutes.
@@ -148,11 +169,12 @@ Requires [pixi](https://pixi.sh). The first install compiles Pyfhel 3.5.0 togeth
 pixi install              # on macOS: MACOSX_DEPLOYMENT_TARGET=13.0 pixi install (see below)
 pixi run selftest-plain   # logic check, no encryption involved
 pixi run selftest         # every encrypted primitive against numpy
-pixi run train            # a few seconds; writes model/client_part.npz and model/server_part.npz
+pixi run train            # a few seconds; writes the client part, the server part and the spot checks
 
 pixi run server                                      # terminal 1
 pixi run client -- --prefix ka --count 3 --verify    # terminal 2
 pixi run seen                                        # what the server observed
+pixi run server-cheating                             # instead of `server`: 30% wrong answers, caught by spot checks
 ```
 
 `--verify` is a development aid. It loads the server's weights on the client to show that the encrypted scores match the plaintext maths. Leave it out for the honest demo.
@@ -183,7 +205,7 @@ Most of the session setup is rotation keys: they are generated for every power-o
 This is a teaching demo, not a security product.
 
 - **Scale:** a 3-letter context and about 3,600 weights, not a model with billions of parameters. There is no attention layer.
-- **Correctness:** a dishonest server can return a wrong ciphertext, and the client cannot tell.
+- **Correctness:** checked by hidden spot checks, so a server that cheats is caught with high probability, though not with certainty. See [Can the server cheat?](#can-the-server-cheat)
 - **Metadata:** the server sees request sizes, timing and how many letters you generate.
 - **Precision:** CKKS is approximate by design. With exact scale management the scores differ from the plaintext computation by about 10⁻⁵, far below the gaps between letters. For results that must be exact, such as money, use BFV (see fhe-blind-agent).
 - **No review:** the parameters (n = 16384, 3 × 40-bit levels, SEAL's 128-bit security defaults) have not been reviewed by a cryptographer.
@@ -194,8 +216,9 @@ This is a teaching demo, not a security product.
 fhe_lm/backend.py   Pyfhel CKKS backend + a plain numpy stand-in with the same interface
 fhe_lm/circuit.py   the encrypted forward pass (diagonal method, x², slot layout)
 fhe_lm/model.py     training in numpy; weights split into a client part and a server part
-fhe_lm/server.py    FastAPI: /session, /step, /seen
+fhe_lm/server.py    FastAPI: /session, /step, /seen (FHE_CHEAT=0.3 for a dishonest server)
 fhe_lm/client.py    key generation, encryption, letter-by-letter generation
+fhe_lm/spotcheck.py hidden test queries that catch a server answering wrongly
 fhe_lm/ui_server.py the browser demo: the client with a web page, streaming each step
 fhe_lm/ui/          the page itself: plain HTML, CSS and JavaScript, no external scripts
 fhe_lm/selftest.py  primitive-by-primitive checks against numpy

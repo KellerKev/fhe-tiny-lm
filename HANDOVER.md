@@ -9,6 +9,7 @@ Status on 2026-12-14: **runs end to end** on macOS (Apple M4, osx-arm64) with Py
 | `pixi install` (Pyfhel 3.5.0 compiled from source with bundled SEAL) | works; on macOS needs `MACOSX_DEPLOYMENT_TARGET=13.0` (see below) |
 | `selftest-plain` | all checks pass |
 | `selftest` (real CKKS) | all checks pass; forward pass 0.81 s, ciphertext 0.86 MB |
+| Spot checks | `selftest` (plain and CKKS): honest answers pass at about 1e-5, wrong answers caught at about 7; CLI and browser runs against `server-cheating` stop at the first failed check |
 | `train`, `server`, `client --verify`, `seen` | work; largest encrypted-vs-plain score difference 3.1e-5 (was 4.5e-4 with rounded scales), top letter identical on every step |
 | Exact scale management (no `round_scale`) | done; per-multiplication error 1.2e-6 → 1.2e-8, forward pass 2.1e-5 → 1.4e-6; selftest tolerances tightened to 1e-5 / 1e-4 |
 | Pyfhel level/scale assumptions below | confirmed against the installed 3.5.0 |
@@ -37,6 +38,10 @@ These were read from the 3.5.0 source and are the most likely places for surpris
 - **A context loaded from bytes has default scale 1.** The server side never relies on the default: every `encodeFrac` passes `scale=` explicitly.
 - **Rotation keys** are generated for power-of-two steps (`rotateKeyGen()` with no list). Other steps are composed from them, which is slower. If rotations dominate the time, pass the exact steps (1…63 and −64) to `rotateKeyGen`.
 - **Scales are exact, never rounded.** A rescale divides the scale by the dropped prime (close to, not equal to, 2^40). `mul_plain` encodes its plaintext at `prime × 2^40 / ct.scale`, so the result lands exactly on 2^40. The primes are in the public metadata because a context loaded from bytes does not expose `he.qi`. Ciphertext × ciphertext products keep an exactly tracked off-2^40 scale until the next `mul_plain`; `_align` brings a drifted scale back with one multiplication by ones if two such values must be added.
+
+## Spot checks (integrity)
+
+The client can't recompute the model, so `spotcheck.py` mixes test queries with known answers (`model/spot_checks.npz`: 64 real contexts from the training data and their plaintext scores, written by `train` or `model spotchecks`) into real ones: before each real query, with probability `--spot-checks` (default 0.25). Tolerance 1e-3 (honest error about 3e-5). A failed check stops the client; the browser demo marks every name from that run untrusted. `FHE_CHEAT=0.3` (`pixi run server-cheating`) adds N(0, 4) noise to 30% of answers with `add_plain`; `/demo/cheat?rate=` switches it at runtime only when the server runs with `FHE_DEMO=1`, which `ui` sets for the server it starts. Checked: honest runs pass every spot check (CLI and browser); a cheating server is caught at its first spot check (CLI, browser, selftest).
 
 ## Browser demo
 

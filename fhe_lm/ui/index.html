@@ -15,6 +15,7 @@
   <div class="role"><span class="icon">☁️</span><div><b>AI server</b><small>runs the model · gets locked data only</small></div></div>
   <div class="counter"><span id="c-read">0</span><small>letters the server could read</small></div>
   <div class="counter"><span id="c-sent">0</span><small>locked messages sent</small></div>
+  <div class="counter"><span id="c-spot">0</span><small>hidden spot checks passed</small></div>
 </nav>
 
 <main>
@@ -39,6 +40,8 @@
       <h2>Type the start of a name</h2>
       <p>Each letter the AI adds is one round trip: your computer locks the last three letters, the server runs its model on them,
         and sends back locked scores for every possible next letter. Only your computer can unlock them and pick one.</p>
+      <p>The server can't read anything, but could it simply answer wrongly? Your computer slips in <b>hidden spot checks</b> at random:
+        test questions whose correct answers it knows. Locked, they look exactly like real ones, so a server that cheats gets caught.</p>
       <div class="controls">
         <label>Start of a name<input id="prefix" value="ka" maxlength="8" autocomplete="off" spellcheck="false"></label>
         <label>How many names<select id="count"><option>1</option><option selected>3</option><option>5</option></select></label>
@@ -51,10 +54,12 @@
       <button id="btn-go" class="primary">✨ Complete it</button>
       <span id="err" class="err" hidden></span>
       <label class="toggle"><input type="checkbox" id="tech"> show technical details</label>
+      <label class="toggle cheat"><input type="checkbox" id="cheat"> 😈 make the server cheat</label>
 
       <div class="split">
         <div class="panel side-you">
           <h3>💻 What your computer sees</h3>
+          <div id="spots" class="spots" hidden></div>
           <div id="names" class="names"><p class="hint">The names appear here, letter by letter.</p></div>
         </div>
         <div class="panel side-server">

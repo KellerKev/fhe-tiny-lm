@@ -6,6 +6,10 @@ Endpoints
   POST /session   public context + public/relinearisation/rotation keys (JSON, base64)
   POST /step      one encrypted input (application/octet-stream) -> encrypted scores
   GET  /seen      everything this server has observed, as it observed it (?last=n)
+  POST /demo/cheat?rate=r   demo only (needs FHE_DEMO=1): answer a fraction r wrongly
+
+FHE_CHEAT=0.3 makes the server answer 30% of steps wrongly from the start, to
+show that the client's spot checks catch it (``pixi run server-cheating``).
 
 The server logs only what it really receives: sizes, hashes, timings. That
 log is the point of the demo: put it next to the client's output.
@@ -15,10 +19,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 import uuid
 from pathlib import Path
 
+import numpy as np
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 
 from . import backend as fhe
@@ -31,6 +37,8 @@ LOG = ROOT / "logs" / "server_view.jsonl"
 app = FastAPI(title="fhe-tiny-lm server")
 _sessions: dict[str, object] = {}
 _model = None
+_cheat = {"rate": float(os.environ.get("FHE_CHEAT", "0") or 0)}
+_rng = np.random.default_rng()
 
 
 def _get_model():
@@ -93,6 +101,10 @@ async def step(request: Request, x_session: str = Header(...)):
     t0 = time.perf_counter()
     ct = be.ct_from_bytes(body)
     out = forward(be, ct, _get_model())
+    if _cheat["rate"] and _rng.random() < _cheat["rate"]:
+        # A dishonest or lazy server: a wrong answer, computed blind like a right one.
+        out = be.add_plain(out, _rng.normal(0, 4, 32))
+        print("[server cheats] this answer is wrong (the server can't tell what it was)", flush=True)
     out_bytes = be.ct_to_bytes(out)
     dt = time.perf_counter() - t0
     _seen({
@@ -106,6 +118,15 @@ async def step(request: Request, x_session: str = Header(...)):
         "can_decrypt": False,
     })
     return Response(out_bytes, media_type="application/octet-stream")
+
+
+@app.post("/demo/cheat")
+def demo_cheat(rate: float = 0.0):
+    """Demo only: switch cheating on or off. Disabled unless FHE_DEMO=1."""
+    if os.environ.get("FHE_DEMO") != "1":
+        raise HTTPException(403, "cheating can only be switched on a server started with FHE_DEMO=1")
+    _cheat["rate"] = min(max(rate, 0.0), 1.0)
+    return _cheat
 
 
 @app.get("/seen")

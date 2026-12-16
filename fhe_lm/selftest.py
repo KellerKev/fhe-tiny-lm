@@ -94,6 +94,28 @@ def main() -> None:
     print(f"  one encrypted forward pass: {dt:.2f}s, levels used {server.level(out)}")
     print(f"  ciphertext size: {len(owner.ct_to_bytes(owner.encrypt(x)))/1e6:.2f} MB")
 
+    print("spot checks (trained model): honest answers pass, wrong ones are caught")
+    try:
+        from .model import embed, load_client_part, load_server_part
+        from .spotcheck import SpotChecks
+        spot = SpotChecks(1.0, seed=3)
+        C, _, _ = load_client_part()
+        tm = prepare(*load_server_part())
+    except FileNotFoundError as e:
+        print(f"  skipped: {e}")
+    else:
+        for _ in range(2):
+            i, ctx = spot.pick()
+            out = forward(server, roundtrip(owner.encrypt(pack_input(embed(C, ctx), N))), tm)
+            for label, scores, want_ok in (
+                    ("honest answer passes", back(out), True),
+                    ("wrong answer caught", back(server.add_plain(out, rng.normal(0, 4, 32))), False)):
+                ok, diff = spot.check(i, scores)
+                good = ok == want_ok
+                if not good:
+                    failures_inc()
+                print(f"  {'ok  ' if good else 'FAIL'} {label:<38} off by {diff:.2e}")
+
     print("\nALL OK" if failures == 0 else f"\n{failures} CHECK(S) FAILED")
     sys.exit(1 if failures else 0)
 
